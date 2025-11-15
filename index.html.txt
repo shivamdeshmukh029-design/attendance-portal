@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Face Attendance System</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
+</head>
+<body>
+
+<h2>Face Recognition Attendance</h2>
+
+<video id="camera" width="360" height="280" autoplay></video>
+<canvas id="canvas"></canvas>
+
+<script>
+const GOOGLE_API = "https://script.google.com/macros/library/d/1GTqlpi-AA93Aq6oUh6SteCytgKNFClTQMXDuT87DXWm2-4GJaRrUETcL/1";
+
+// Start Camera
+navigator.mediaDevices.getUserMedia({ video: true }).then(stream => {
+    document.getElementById("camera").srcObject = stream;
+});
+
+// Load models
+Promise.all([
+    faceapi.nets.tinyFaceDetector.loadFromUri("/models"),
+    faceapi.nets.faceRecognitionNet.loadFromUri("/models"),
+    faceapi.nets.faceLandmark68Net.loadFromUri("/models")
+]).then(start);
+
+async function start() {
+    const labels = ["1", "2", "3"]; // Roll numbers
+    const faceDescriptors = [];
+
+    for (let label of labels) {
+        const img = await faceapi.fetchImage(/students/${label}.jpg);
+        const detection = await faceapi
+            .detectSingleFace(img)
+            .withFaceLandmarks()
+            .withFaceDescriptor();
+
+        faceDescriptors.push(new faceapi.LabeledFaceDescriptors(label, [detection.descriptor]));
+    }
+
+    const faceMatcher = new faceapi.FaceMatcher(faceDescriptors, 0.5);
+
+    setInterval(async () => {
+        const video = document.getElementById("camera");
+
+        const detections = await faceapi
+            .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+            .withFaceLandmarks()
+            .withFaceDescriptors();
+
+        detections.forEach(async det => {
+            const match = faceMatcher.findBestMatch(det.descriptor);
+
+            if (match.label !== "unknown") {
+                sendAttendance(match.label);
+            }
+        });
+    }, 2000);
+}
+
+function sendAttendance(rollNo) {
+    const data = {
+        roll: rollNo,
+        name: "Student " + rollNo,
+        date: new Date().toLocaleDateString(),
+        status: "Present"
+    };
+
+    fetch(GOOGLE_API, {
+        method: "POST",
+        body: JSON.stringify(data),
+        headers: { "Content-Type": "application/json" }
+    });
+}
+</script>
+
+</body>
+</html>
